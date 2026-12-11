@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="雅思口语">
+<meta name="theme-color" content="#1f5f8b">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon.png">
+<title>雅思口语</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body class="readonly">
+<header id="top">
+  <a href="#/" class="brand">雅思口语</a>
+  <form id="searchform" action="#"><input id="q" type="search" placeholder="搜题目 / 答案 / 语料 / 笔记" autocomplete="off"></form>
+  <a href="#/settings" class="gear" title="设置">⚙</a>
+</header>
+<main id="app"><div class="loading">加载中…</div></main>
+<nav id="nav">
+  <a href="#/" data-r="home">首页</a>
+  <a href="#/questions" data-r="questions">题库</a>
+  <a href="#/corpus" data-r="corpus">语料</a>
+  <a href="#/stories" data-r="stories">串题</a>
+  <a href="#/lessons" data-r="lessons">课程</a>
+</nav>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+<script src="./vendor/marked.min.js"></script>
+<script src="./vendor/qrcode.min.js"></script>
+<script src="./static-api.js?v=1796981622"></script>
+<script src="./app.js?v=1796981622"></script>
+</body>
+</html>
