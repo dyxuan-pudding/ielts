@@ -97,31 +97,67 @@
     }
     return [a, z];
   }
+  const HALF = '选中的范围切到了已有标记的一半，请重新选';
+  // 引用 [[..]] 和课件页码 [P12] 只选了一半时，自动扩到整个
+  function snap(v, a, z) {
+    const from = v.lastIndexOf('\n', a - 1) + 1; let to = v.indexOf('\n', z); if (to < 0) to = v.length;
+    const re = /\[\[[^\]\n]*\]\]|\[P\d+(?:[–\-]\d+)?\]/g; let m;
+    const seg = v.slice(from, to);
+    while ((m = re.exec(seg))) {
+      const s = from + m.index, e = s + m[0].length;
+      if (s < a && a < e) a = s;
+      if (s < z && z < e) z = e;
+    }
+    return [a, z];
+  }
+  // 选区的一端落在 "{黄底:" 这种标记头的中间
+  function cutsHeader(v, a, z) {
+    const re = /\{([\u4e00-\u9fff]{1,5})[:：]/g; let m;
+    while ((m = re.exec(v))) {
+      if (!MAP[m[1]]) continue;
+      const s = m.index, e = s + m[0].length;
+      if ((s < a && a < e) || (s < z && z < e)) return true;
+      if (s > z) break;
+    }
+    return false;
+  }
+  function prepare(v, a, z, emptyMsg) {
+    [a, z] = trimRange(v, a, z);
+    if (a >= z) return { error: emptyMsg };
+    [a, z] = snap(v, a, z);
+    if (cutsHeader(v, a, z) || !balanced(v.slice(a, z))) return { error: HALF };
+    if (v.slice(a, z).indexOf('\n') < 0) [a, z] = expand(v, a, z);
+    return { a, z };
+  }
+  // 代码块围栏、表格行、分隔线不加标记
+  const SKIP = /^\s*(?:```|~~~|\||(?:-{3,}|\*{3,}|_{3,})\s*$)/;
   function apply(v, a, z, name) {
     if (!MAP[name]) return { error: '没有这个格式' };
-    [a, z] = trimRange(v, a, z);
-    if (a >= z) return { error: '先用鼠标选中要标记的文字' };
-    if (!balanced(v.slice(a, z))) return { error: '选中的范围切到了已有标记的一半，请重新选' };
-    if (v.slice(a, z).indexOf('\n') < 0) [a, z] = expand(v, a, z);
+    const p = prepare(v, a, z, '先用鼠标选中要标记的文字'); if (p.error) return p;
+    a = p.a; z = p.z;
+    // 选区前面这一行只有空格时，算从行首开始（缩进的列表行）
+    const first = /^[ \t]*$/.test(v.slice(v.lastIndexOf('\n', a - 1) + 1, a));
     const lines = v.slice(a, z).split('\n');
     const out = lines.map((ln, i) => {
-      const [pre, core, suf] = lineParts(ln, i > 0 || a === 0 || v[a - 1] === '\n');
-      if (!core) return ln;
-      if (!balanced(core)) return ln;
+      const lineStart = i > 0 || first;
+      if (lineStart && SKIP.test(ln)) return ln;
+      const [pre, core, suf] = lineParts(ln, lineStart);
+      if (!core || !balanced(core)) return ln;
       return pre + setMark(core, name) + suf;
     });
-    return { start: a, end: z, text: out.join('\n') };
+    const text = out.join('\n');
+    if (text === v.slice(a, z)) return { error: '这几行不能加标记（代码块、表格或分隔线）' };
+    return { start: a, end: z, text };
   }
   function clear(v, a, z) {
-    [a, z] = trimRange(v, a, z);
-    if (a >= z) return { error: '先用鼠标选中要清除格式的文字' };
-    if (!balanced(v.slice(a, z))) return { error: '选中的范围切到了已有标记的一半，请重新选' };
-    if (v.slice(a, z).indexOf('\n') < 0) [a, z] = expand(v, a, z);
+    const p = prepare(v, a, z, '先用鼠标选中要清除格式的文字'); if (p.error) return p;
+    a = p.a; z = p.z;
     const text = strip(v.slice(a, z)).replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/~~([^~\n]+)~~/g, '$1');
+    if (text === v.slice(a, z)) return { error: '这段文字本身没有标记。要去掉颜色，请把带颜色的那一整段选上' };
     return { start: a, end: z, text };
   }
 
-  root.IELTS_FMT = { HL, TC, STYLES, toHtml, strip, css, apply, clear, kindOf };
+  root.IELTS_FMT = { HL, TC, STYLES, toHtml, strip, css, apply, clear, kindOf, names: Object.keys(MAP) };
   if (typeof document !== 'undefined') {
     const st = document.createElement('style'); st.textContent = css(); document.head.appendChild(st);
   }
