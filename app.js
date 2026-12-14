@@ -112,7 +112,7 @@
     }).join('');
     app.innerHTML = `<div class="stats">${parts}</div>
       <div class="card"><div class="row"><button class="btn" data-rnd="">随机抽一题</button><button class="btn" data-rnd="1">抽 Part 1</button><button class="btn" data-rnd="2">抽 Part 2</button><button class="btn" data-rnd="3">抽 Part 3</button></div></div>
-      <div class="card"><h2>语料库</h2><div class="row"><a href="#/corpus">共 ${st.corpus.total} 条</a>${st.corpus.pending ? `<a class="badge st-待确认" href="#/corpus?status=待确认">${st.corpus.pending} 条待确认</a>` : ''}<a class="badge" href="#/stories">串题故事 ${st.stories}</a><a class="badge" href="#/lessons">课程 ${st.lessons} 节</a></div></div>
+      <div class="card"><h2>语料库</h2><div class="row"><a href="#/corpus">共 ${st.corpus.total} 条</a><a class="badge" href="#/stories">串题故事 ${st.stories}</a><a class="badge" href="#/lessons">课程 ${st.lessons} 节</a></div></div>
       <div class="card"><h2>最近编辑</h2><div class="list">${st.recent.map(r => `<a class="item" href="${link(r.type, r.id)}"><div class="t">${esc(r.title)}</div><div class="s">${TYPE_NAME[r.type]} · ${esc(r.updated || '')}</div></a>`).join('') || '<div class="empty">还没有内容</div>'}</div></div>`;
     app.querySelectorAll('[data-rnd]').forEach(b => b.onclick = async () => { try { const r = await get('/api/random' + (b.dataset.rnd ? '?part=' + b.dataset.rnd : '')); location.hash = link('question', r.id); } catch (e) { toast('没有题目'); } });
   });
@@ -160,6 +160,12 @@
   });
 
   // ---------- 语料库 ----------
+  function corpusSnippet(r) {
+    const cn = (r.meta.cn || '').trim();
+    const lines = (r.body || '').split('\n').map(l => l.trim()).filter(l => l && !/^#/.test(l) && l !== cn && !/^出自[:：]/.test(l));
+    const txt = lines.join(' ').replace(/\[\[[^\]]*\]\]/g, '').replace(/[*_>`]/g, '').replace(/\s+/g, ' ').trim();
+    return (cn ? cn + ' · ' : '') + txt.slice(0, 110);
+  }
   route(/^\/corpus$/, async (m, p) => {
     const cfg = await config();
     const q = new URLSearchParams(); Object.entries(p).forEach(([k, v]) => v && k !== 'topic' && k !== 'func' && q.set(k, v));
@@ -168,21 +174,20 @@
     if (p.func) rows = rows.filter(r => (r.meta.functions || []).includes(p.func));
     const topics = [...new Set(rows.flatMap(r => r.meta.topics || []))].sort();
     const funcs = [...new Set([].concat(cfg.functions, rows.flatMap(r => r.meta.functions || [])))];
-    app.innerHTML = `<div class="filters">${selectHtml('ctype', '全部类型', cfg.corpus_types, p.ctype)}${selectHtml('status', '全部状态', cfg.corpus_status_options, p.status)}${selectHtml('topic', '全部话题', topics, p.topic)}${selectHtml('func', '全部用途', funcs, p.func)}</div>
+    app.innerHTML = `<div class="filters">${selectHtml('ctype', '全部类型', cfg.corpus_types, p.ctype)}${selectHtml('topic', '全部话题', topics, p.topic)}${selectHtml('func', '全部用途', funcs, p.func)}</div>
       <div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="muted">${rows.length} 条</span><a class="btn small primary" href="#/new/corpus">＋ 新语料</a></div>
-      <div class="card list">${rows.map(r => `<a class="item" href="${link('corpus', r.meta.id)}"><div class="t">${esc(r.meta.title)}</div><div class="s">${esc(r.meta.cn || '')} ${esc((r.body || '').replace(/^#.*\n/, '').replace(/[#*_>\-]/g, ' ').trim().slice(0, 100))}</div><div class="row" style="margin-top:4px"><span class="badge">${esc(r.meta.ctype || '')}</span><span class="badge st-${esc(r.meta.status)}">${esc(r.meta.status || '')}</span>${(r.meta.topics || []).map(t => `<span class="badge">${esc(t)}</span>`).join('')}</div></a>`).join('') || '<div class="empty">还没有语料</div>'}</div>`;
+      <div class="card list">${rows.map(r => `<a class="item" href="${link('corpus', r.meta.id)}"><div class="t">${esc(r.meta.title)}</div><div class="s">${esc(corpusSnippet(r))}</div><div class="row" style="margin-top:4px"><span class="badge">${esc(r.meta.ctype || '')}</span>${(r.meta.topics || []).map(t => `<span class="badge">${esc(t)}</span>`).join('')}</div></a>`).join('') || '<div class="empty">还没有语料</div>'}</div>`;
     app.querySelectorAll('.filters select').forEach(s => s.onchange = () => { const np = Object.assign({}, p); np[s.name] = s.value; if (!s.value) delete np[s.name]; location.hash = '/corpus?' + new URLSearchParams(np).toString(); });
   });
   route(/^\/c\/(.+)$/, async m => {
     const id = m[1]; const [it, idx, cfg] = await Promise.all([get('/api/items/corpus/' + encodeURIComponent(id)), titles(), config()]);
     const T = Object.fromEntries(idx.map(t => [t.id, t])); const me = it.meta;
-    app.innerHTML = `<div class="card"><div class="row" style="margin-bottom:6px"><span class="badge">${esc(me.ctype || '')}</span><select class="inline-status" id="st">${cfg.corpus_status_options.map(o => `<option ${o === me.status ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${(me.topics || []).map(t => `<span class="badge">${esc(t)}</span>`).join('')}${(me.functions || []).map(t => `<span class="badge" style="background:#f3f4f6;color:#374151">${esc(t)}</span>`).join('')}</div>
+    app.innerHTML = `<div class="card"><div class="row" style="margin-bottom:6px"><span class="badge">${esc(me.ctype || '')}</span>${(me.topics || []).map(t => `<span class="badge">${esc(t)}</span>`).join('')}${(me.functions || []).map(t => `<span class="badge" style="background:#f3f4f6;color:#374151">${esc(t)}</span>`).join('')}</div>
       <h1>${esc(me.title)}</h1>${me.cn ? `<div>${esc(me.cn)}</div>` : ''}<div class="muted">${esc(me.source || '')}${me.question && T[me.question] ? ` · 出自 <a href="${link('question', me.question)}">${esc(T[me.question].title)}</a>` : ''}</div>
       <div id="body"></div>
       <div class="row" style="margin-top:10px"><a class="btn small" href="#/edit/corpus/${encodeURIComponent(id)}">编辑</a><a class="btn small" href="#/history/corpus/${encodeURIComponent(id)}">历史 (${it.history_count})</a><button class="btn small danger" id="del">删除</button></div></div>
       <div class="card"><h2>用到它的题</h2><div class="chips">${it.backlinks.filter(b => b.type === 'question').map(b => `<a class="chip" href="${link(b.type, b.id)}">${esc(b.title)}</a>`).join('') || '<span class="muted">还没有题目引用这条语料。在题目的编辑页把它加进“用到的语料”即可。</span>'}</div></div>`;
     $('#body').appendChild(mdEl(it.body.replace(/^# .+\n?/, ''), T));
-    $('#st').onchange = async e => { me.status = e.target.value; await post('/api/items/corpus/' + encodeURIComponent(id), { meta: me }); toast('已更新'); };
     $('#del').onclick = async () => { if (!confirm('删除这条语料？（历史里仍可找回）')) return; await post('/api/items/corpus/' + encodeURIComponent(id) + '/delete'); TITLES = null; location.hash = '/corpus'; };
   });
 
@@ -257,7 +262,7 @@
       { k: 'source', label: '来源说明', type: 'text' }, { k: 'story', label: '串题故事', type: 'ref', ref: 'story' }, { k: 'corpus', label: '用到的语料', type: 'refs', ref: 'corpus' }, { k: 'related', label: '相关题（如 Part 3 延伸）', type: 'refs', ref: 'question' }],
     corpus: cfg => [
       { k: 'title', label: '表达 / 词条', type: 'text' }, { k: 'cn', label: '中文意思', type: 'text' }, { k: 'ctype', label: '类型', type: 'select', opts: cfg.corpus_types },
-      { k: 'status', label: '状态', type: 'select', opts: cfg.corpus_status_options }, { k: 'topics', label: '话题', type: 'multi', opts: [...new Set([].concat(cfg.topics_p1, cfg.topics_p2, cfg.topics_p3))], free: true },
+      { k: 'topics', label: '话题', type: 'multi', opts: [...new Set([].concat(cfg.topics_p1, cfg.topics_p2, cfg.topics_p3))], free: true },
       { k: 'functions', label: '用途', type: 'multi', opts: cfg.functions, free: true }, { k: 'source', label: '出处', type: 'text' }, { k: 'question', label: '出自哪道题', type: 'ref', ref: 'question' }],
     story: () => [{ k: 'title', label: '故事名', type: 'text' }, { k: 'summary', label: '一句话概括', type: 'text' }, { k: 'covers', label: '能回答的题', type: 'refs', ref: 'question' }],
     lesson: () => [{ k: 'title', label: '标题', type: 'text' }, { k: 'pages', label: '课件页码范围', type: 'text' }],
@@ -271,7 +276,7 @@
   };
   async function renderEditor(type, id) {
     const cfg = await config(); const idx = await titles(); const T = Object.fromEntries(idx.map(t => [t.id, t]));
-    const it = id ? await get('/api/items/' + type + '/' + encodeURIComponent(id)) : { meta: { title: '', part: type === 'question' ? '2' : undefined, status: type === 'corpus' ? '已收' : (type === 'question' ? '未准备' : undefined), source_kind: type === 'question' ? '自建' : undefined, season: type === 'question' ? [cfg.current_season] : undefined }, body: '' };
+    const it = id ? await get('/api/items/' + type + '/' + encodeURIComponent(id)) : { meta: { title: '', part: type === 'question' ? '2' : undefined, status: type === 'question' ? '未准备' : undefined, source_kind: type === 'question' ? '自建' : undefined, season: type === 'question' ? [cfg.current_season] : undefined }, body: '' };
     const meta = Object.assign({}, it.meta); const fields = FIELDS[type](cfg);
     const fieldHtml = f => {
       const v = meta[f.k];
