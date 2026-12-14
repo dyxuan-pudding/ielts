@@ -67,7 +67,12 @@
     for (const p of ['1', '2', '3']) { const rows = qs.filter(q => String(q.meta.part) === p); questions[p] = { total: rows.length, status: Object.fromEntries(cfg.status_options.map(s => [s, rows.filter(q => q.meta.status === s).length])) }; }
     const corpus = ITEMS.filter(i => i.meta.type === 'corpus');
     const recent = ITEMS.slice().sort((a, b) => (b.meta._mtime || 0) - (a.meta._mtime || 0)).slice(0, 12);
-    return { questions, corpus: { total: corpus.length, pending: corpus.filter(c => c.meta.status === '待确认').length }, stories: ITEMS.filter(i => i.meta.type === 'story').length, lessons: ITEMS.filter(i => i.meta.type === 'lesson').length, recent: recent.map(i => ({ id: i.meta.id, type: i.meta.type, title: i.meta.title, updated: i.meta.updated })) };
+    const wr = ITEMS.filter(i => i.meta.type === 'writing'); const writing = {};
+    for (const t of (cfg.writing_tasks || [])) {
+      const rows = wr.filter(w => w.meta.task === t); const learn = rows.filter(w => w.meta.kind !== '题目'); const tasks = rows.filter(w => w.meta.kind === '题目');
+      writing[t] = { total: rows.length, kinds: Object.fromEntries((cfg.writing_kinds || []).map(k => [k, rows.filter(w => w.meta.kind === k).length])), status: Object.fromEntries((cfg.writing_status_options || []).map(s => [s, learn.filter(w => w.meta.status === s).length])), task_status: Object.fromEntries((cfg.writing_task_status_options || []).map(s => [s, tasks.filter(w => w.meta.status === s).length])) };
+    }
+    return { writing, questions, corpus: { total: corpus.length, pending: corpus.filter(c => c.meta.status === '待确认').length }, stories: ITEMS.filter(i => i.meta.type === 'story').length, lessons: ITEMS.filter(i => i.meta.type === 'lesson').length, recent: recent.map(i => ({ id: i.meta.id, type: i.meta.type, title: i.meta.title, updated: i.meta.updated })) };
   }
   function search(q) {
     q = (q || '').trim().toLowerCase(); if (!q) return [];
@@ -99,7 +104,7 @@
     if (p === '/api/config') return res(DATA.config);
     if (p === '/api/stats') return res(stats());
     if (p === '/api/info') return res({ urls: [], built: (await meta()).built });
-    if (p === '/api/titles') return res(ITEMS.map(i => ({ id: i.meta.id, type: i.meta.type, title: i.meta.title, part: i.meta.part })));
+    if (p === '/api/titles') return res(ITEMS.map(i => ({ id: i.meta.id, type: i.meta.type, title: i.meta.title, part: i.meta.part, task: i.meta.task, kind: i.meta.kind })));
     if (p === '/api/search') return res(search(g('q')));
     if (p === '/api/random') {
       let rows = ITEMS.filter(i => i.meta.type === 'question');
@@ -110,7 +115,7 @@
     }
     if (p === '/api/items') {
       let rows = ITEMS.filter(i => i.meta.type === g('type'));
-      for (const k of ['part', 'topic', 'status', 'season', 'source_kind', 'ctype', 'bank_status']) { const v = g(k); if (v) rows = rows.filter(r => matches(r, k, v)); }
+      for (const k of ['part', 'topic', 'status', 'season', 'source_kind', 'ctype', 'bank_status', 'task', 'kind', 'genre']) { const v = g(k); if (v) rows = rows.filter(r => matches(r, k, v)); }
       return res(g('body') === '1' ? rows : rows.map(slim));
     }
     let m = p.match(/^\/api\/items\/([^/]+)\/([^/]+)$/);
@@ -126,9 +131,10 @@
     return res({ error: 'not found' }, 404);
   }
 
-  async function slideUrl(p) {
-    const name = 'P' + String(p).padStart(3, '0');
-    if (!slideCache[name]) slideCache[name] = decryptFile('./slides/' + name + '.enc').then(buf => URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })));
+  async function slideUrl(p, dir) {
+    dir = /^slides(-t[12])?$/.test(dir || '') ? dir : 'slides';
+    const name = dir + '/P' + String(p).padStart(3, '0');
+    if (!slideCache[name]) slideCache[name] = decryptFile('./' + name + '.enc').then(buf => URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })));
     return slideCache[name];
   }
 

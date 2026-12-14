@@ -4,8 +4,11 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const app = $('#app');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPE_ROUTE = { question: 'q', corpus: 'c', story: 's', lesson: 'l', me: 'me' };
-  const TYPE_NAME = { question: '题目', corpus: '语料', story: '串题故事', lesson: '课程', me: '我的底稿' };
+  const TYPE_ROUTE = { question: 'q', corpus: 'c', story: 's', lesson: 'l', me: 'me', writing: 'w' };
+  const TYPE_NAME = { question: '题目', corpus: '语料', story: '串题故事', lesson: '课程', me: '我的底稿', writing: '写作' };
+  // 课件图分三套：口语 [P158]、小作文 [小作文P44]、大作文 [大作文P255]
+  const DECK = { '': ['slides', '课件'], '小作文': ['slides-t1', '小作文课件'], '大作文': ['slides-t2', '大作文课件'] };
+  const PG_RE = /^(小作文|大作文)?P(\d+)(?:[–\-](\d+))?$/;
   let CFG = null, TITLES = null, AUTH = null;
 
   // ---------- API ----------
@@ -38,8 +41,14 @@
     });
     let html = marked.parse(FMT.toHtml(src));
     html = html.replace(/(^|[\s>（(])#(笔记|回答|[\u4e00-\u9fff\w]{1,8})(?=[\s<）)]|$)/g, (m, pre, tag) => `${pre}<span class="tag">#${tag}</span>`);
-    html = html.replace(/\[P(\d+)(?:[–\-](\d+))?\]/g, (m, a, b) => `<button type="button" class="pg" data-a="${a}" data-b="${b || a}">P${a}${b ? '–' + b : ''}</button>`);
+    html = html.replace(/\[(小作文|大作文)?P(\d+)(?:[–\-](\d+))?\]/g, (m, deck, a, b) => `<button type="button" class="pg" data-deck="${deck || ''}" data-a="${a}" data-b="${b || a}">${deck || ''}P${a}${b ? '–' + b : ''}</button>`);
     return html;
+  }
+  function slideBox(deck, a, z) {
+    const d = DECK[deck] || DECK['']; const box = document.createElement('div'); box.className = 'slides';
+    for (let p = a; p <= z; p++) box.innerHTML += `<div><img loading="lazy" data-p="${p}" alt="P${p}" onerror="this.parentElement.remove()"><div class="cap">${d[1]} P${p}</div></div>`;
+    box.querySelectorAll('img[data-p]').forEach(img => { const p = img.dataset.p; if (window.IELTS_STATIC) window.IELTS_STATIC.slideUrl(p, d[0]).then(u => img.src = u).catch(() => img.parentElement.remove()); else img.src = `/assets/${d[0]}/P${String(p).padStart(3, '0')}.jpg`; });
+    return box;
   }
   function postProcess(el) {
     el.querySelectorAll('li').forEach(li => {
@@ -53,10 +62,7 @@
       const next = host.querySelector(':scope > .slides');
       if (next) { next.remove(); b.classList.remove('on'); return; }
       const a = +b.dataset.a, z = Math.min(+b.dataset.b, a + 40);
-      const box = document.createElement('div'); box.className = 'slides';
-      for (let p = a; p <= z; p++) box.innerHTML += `<div><img loading="lazy" data-p="${p}" alt="P${p}" onerror="this.parentElement.remove()"><div class="cap">课件 P${p}</div></div>`;
-      box.querySelectorAll('img[data-p]').forEach(img => { const p = img.dataset.p; if (window.IELTS_STATIC) window.IELTS_STATIC.slideUrl(p).then(u => img.src = u).catch(() => img.parentElement.remove()); else img.src = `/assets/slides/P${String(p).padStart(3, '0')}.jpg`; });
-      host.appendChild(box); b.classList.add('on');
+      host.appendChild(slideBox(b.dataset.deck || '', a, z)); b.classList.add('on');
     }));
     el.querySelectorAll('.md a:not(.ilink)').forEach(a => { if (/^https?:/.test(a.href)) a.target = '_blank'; });
   }
@@ -112,7 +118,15 @@
         <div class="bar">${order.map((o, i) => `<span class="b${i}" style="width:${(s.status[o] || 0) / tot * 100}%"></span>`).join('')}</div>
         <div class="muted" style="font-size:12px">${order.map((o, i) => `${o} ${s.status[o] || 0}`).join(' · ')}</div></a>`;
     }).join('');
-    app.innerHTML = `<div class="stats">${parts}</div>
+    const wr = st.writing || {};
+    const wcards = Object.keys(wr).map(t => {
+      const s = wr[t]; const ks = s.kinds || {}; const learn = (ks['方法'] || 0) + (ks['语料'] || 0); const tot = learn || 1; const order = cfg.writing_status_options || [];
+      return `<a class="stat" href="#/writing?task=${encodeURIComponent(t)}"><div class="muted">写作 · ${esc(t)}</div><div class="n">${s.total}</div>
+        <div class="bar">${order.map((o, i) => `<span class="b${i}" style="width:${(s.status[o] || 0) / tot * 100}%"></span>`).join('')}</div>
+        <div class="muted" style="font-size:12px">方法 ${ks['方法'] || 0} · 语料 ${ks['语料'] || 0} · 题目 ${ks['题目'] || 0}</div>
+        <div class="muted" style="font-size:12px">${order.map(o => `${o} ${s.status[o] || 0}`).join(' · ')}</div></a>`;
+    }).join('');
+    app.innerHTML = `<div class="stats">${parts}</div>${wcards ? `<div class="stats two">${wcards}</div>` : ''}
       <div class="card"><div class="row"><button class="btn" data-rnd="">随机抽一题</button><button class="btn" data-rnd="1">抽 Part 1</button><button class="btn" data-rnd="2">抽 Part 2</button><button class="btn" data-rnd="3">抽 Part 3</button></div></div>
       <div class="card"><h2>语料库</h2><div class="row"><a href="#/corpus">共 ${st.corpus.total} 条</a><a class="badge" href="#/stories">串题故事 ${st.stories}</a><a class="badge" href="#/lessons">课程 ${st.lessons} 节</a></div></div>
       <div class="card"><h2>最近编辑</h2><div class="list">${st.recent.map(r => `<a class="item" href="${link(r.type, r.id)}"><div class="t">${esc(r.title)}</div><div class="s">${TYPE_NAME[r.type]} · ${esc(r.updated || '')}</div></a>`).join('') || '<div class="empty">还没有内容</div>'}</div></div>`;
@@ -193,6 +207,62 @@
     $('#del').onclick = async () => { if (!confirm('删除这条语料？（历史里仍可找回）')) return; await post('/api/items/corpus/' + encodeURIComponent(id) + '/delete'); TITLES = null; location.hash = '/corpus'; };
   });
 
+  // ---------- 写作：大小作文共用 方法 / 语料 / 题目 ----------
+  const wStatusOpts = (cfg, kind) => kind === '题目' ? cfg.writing_task_status_options : cfg.writing_status_options;
+  const wOrder = (a, b) => (Number(a.meta.order) || 999) - (Number(b.meta.order) || 999) || String(a.meta.title).localeCompare(String(b.meta.title));
+  route(/^\/writing$/, async (m, p) => {
+    const cfg = await config(); const task = p.task || cfg.writing_tasks[0];
+    let rows = await get('/api/items?type=writing&task=' + encodeURIComponent(task));
+    const genres = [...new Set([].concat(task === cfg.writing_tasks[0] ? cfg.writing_genres_t1 : cfg.writing_genres_t2, rows.map(r => r.meta.genre)).filter(Boolean))];
+    const all = rows.length;
+    if (p.kind) rows = rows.filter(r => r.meta.kind === p.kind);
+    if (p.genre) rows = rows.filter(r => r.meta.genre === p.genre);
+    if (p.status) rows = rows.filter(r => r.meta.status === p.status);
+    if (p.func) rows = rows.filter(r => (r.meta.functions || []).includes(p.func));
+    const funcs = task === cfg.writing_tasks[0] ? cfg.writing_functions_t1 : cfg.writing_functions_t2;
+    const statuses = [...new Set([].concat(cfg.writing_status_options, cfg.writing_task_status_options))];
+    const hrefWith = o => '#/writing?' + new URLSearchParams(Object.assign({}, p, o)).toString();
+    const item = r => `<a class="item" href="${link('writing', r.meta.id)}"><div class="t">${esc(r.meta.title)}</div>${r.meta.cn ? `<div class="s">${esc(r.meta.cn)}</div>` : ''}<div class="row" style="margin-top:4px">${(r.meta.functions || []).map(t => `<span class="badge" style="background:#f3f4f6;color:#374151">${esc(t)}</span>`).join('')}<span class="badge st-${esc(r.meta.status)}">${esc(r.meta.status || '')}</span><span class="muted">${esc(r.meta.source || '')}</span></div></a>`;
+    const groups = genres.map(g => {
+      const gr = rows.filter(r => r.meta.genre === g); if (!gr.length) return '';
+      const subs = cfg.writing_kinds.map(k => { const kr = gr.filter(r => r.meta.kind === k).sort(wOrder); return kr.length ? `<div class="wsub">${esc(k)} <span class="muted">${kr.length}</span></div><div class="list">${kr.map(item).join('')}</div>` : ''; }).join('');
+      return `<div class="card wgroup"><div class="row" style="justify-content:space-between"><h2>${esc(g)}</h2><a class="btn small" href="#/new/writing?task=${encodeURIComponent(task)}&genre=${encodeURIComponent(g)}">＋ 新建</a></div>${subs}</div>`;
+    }).join('');
+    app.innerHTML = `<div class="seg">${cfg.writing_tasks.map(t => `<a class="${t === task ? 'on' : ''}" href="#/writing?task=${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
+      <div class="filters">${selectHtml('kind', '全部类型', cfg.writing_kinds, p.kind)}${selectHtml('genre', task === cfg.writing_tasks[0] ? '全部图型' : '全部题型', genres, p.genre)}${selectHtml('func', '全部功能', funcs, p.func)}${selectHtml('status', '全部状态', statuses, p.status)}</div>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="muted">${rows.length} 条${rows.length !== all ? `（${esc(task)}共 ${all} 条）` : ''} · 每个图型/题型按 方法 → 语料 → 题目 排</span><a class="btn small primary" href="#/new/writing?task=${encodeURIComponent(task)}">＋ 新条目</a></div>
+      ${groups || '<div class="empty">这里还没有内容</div>'}`;
+    app.querySelectorAll('.filters select').forEach(s => s.onchange = () => { const np = Object.assign({ task }, p); np[s.name] = s.value; if (!s.value) delete np[s.name]; location.hash = '/writing?' + new URLSearchParams(np).toString(); });
+  });
+  route(/^\/w\/(.+)$/, async m => {
+    const id = m[1]; const [it, idx, cfg] = await Promise.all([get('/api/items/writing/' + encodeURIComponent(id)), titles(), config()]);
+    const T = Object.fromEntries(idx.map(t => [t.id, t])); const me = it.meta; const isTask = me.kind === '题目';
+    const secs = splitSections(it.body); const head = secs[0].text.replace(/^# .+\n?/, '');
+    const refs = (k, label) => { const v = me[k]; const arr = Array.isArray(v) ? v : (v ? [v] : []); return arr.length ? `<div class="row" style="margin-top:6px"><span class="muted">${label}</span>${arr.map(i => T[i] ? `<a class="chip" href="${link(T[i].type, i)}">${esc(T[i].title)}</a>` : `<span class="chip">${esc(i)}</span>`).join('')}</div>` : ''; };
+    const opts = wStatusOpts(cfg, me.kind); const stOpts = opts.includes(me.status) || !me.status ? opts : opts.concat([me.status]);
+    app.innerHTML = `<div class="card"><div class="row" style="margin-bottom:6px"><a class="badge part" href="#/writing?task=${encodeURIComponent(me.task || '')}">${esc(me.task || '写作')}</a><span class="badge">${esc(me.kind || '')}</span>${me.genre ? `<a class="badge" href="#/writing?task=${encodeURIComponent(me.task || '')}&genre=${encodeURIComponent(me.genre)}">${esc(me.genre)}</a>` : ''}${(me.functions || []).map(t => `<span class="badge" style="background:#f3f4f6;color:#374151">${esc(t)}</span>`).join('')}
+        <select class="inline-status" id="st">${stOpts.map(o => `<option ${o === me.status ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
+      <h1>${esc(me.title)}</h1>${me.cn ? `<div>${esc(me.cn)}</div>` : ''}
+      <div class="muted">${esc([me.source_kind, me.source].filter(Boolean).join(' · '))}</div>
+      <div id="fig"></div><div id="head"></div>${refs('corpus', isTask ? '范文用到的语料' : '相关语料')}${refs('related', '相关条目')}
+      <div class="row" style="margin-top:10px"><a class="btn small" href="#/edit/writing/${encodeURIComponent(id)}">编辑</a><a class="btn small" href="#/history/writing/${encodeURIComponent(id)}">历史 (${it.history_count})</a><button class="btn small danger" id="del">删除</button></div></div>
+      <div id="secs"></div>
+      ${it.backlinks.length ? `<div class="card"><h2>${me.kind === '语料' ? '哪些范文 / 方法用到它' : '被引用'}</h2><div class="chips">${it.backlinks.map(b => `<a class="chip" href="${link(b.type, b.id)}">${esc(b.title)}</a>`).join('')}</div></div>` : ''}`;
+    const fg = PG_RE.exec(String(me.figure || '').trim());
+    if (fg) $('#fig').appendChild(slideBox(fg[1] || '', +fg[2], Math.min(+(fg[3] || fg[2]), +fg[2] + 10)));
+    if (head.trim()) $('#head').appendChild(mdEl(head, T, isTask ? 'cue' : ''));
+    const box = $('#secs');
+    secs.slice(1).forEach(s => {
+      const d = document.createElement('details'); d.className = 'sec';
+      const hide = isTask && /范文|拆解|老师|参考|思路/.test(s.title) && !/我的/.test(s.title);
+      d.open = !hide || !s.text;
+      d.innerHTML = `<summary>${esc(s.title)}${hide && s.text ? '<span class="muted" style="font-weight:400;font-size:12px;margin-left:auto;margin-right:8px">先自己列提纲再看</span>' : ''}</summary>`;
+      d.appendChild(mdEl(s.text || '_（空）_', T)); box.appendChild(d);
+    });
+    $('#st').onchange = async e => { me.status = e.target.value; await post('/api/items/writing/' + encodeURIComponent(id), { meta: me }); toast('状态已更新'); };
+    $('#del').onclick = async () => { if (!confirm('删除这个条目？（历史里仍可找回）')) return; await post('/api/items/writing/' + encodeURIComponent(id) + '/delete'); TITLES = null; location.hash = '/writing?task=' + encodeURIComponent(me.task || ''); };
+  });
+
   // ---------- 串题故事 ----------
   route(/^\/stories$/, async () => {
     const [rows, idx] = await Promise.all([get('/api/items?type=story'), titles()]);
@@ -249,7 +319,7 @@
     titles().then(idx => {
       const m = modal(`<input type="search" id="pk" placeholder="搜标题…" autofocus><div class="list" id="pkl" style="margin-top:8px"></div>`);
       const list = $('#pkl', m); const inp = $('#pk', m);
-      const draw = () => { const v = inp.value.trim().toLowerCase(); const rows = idx.filter(t => (!filterType || t.type === filterType) && (!v || String(t.title).toLowerCase().includes(v))).slice(0, 40); list.innerHTML = rows.map(t => `<a class="item" href="javascript:void 0" data-id="${esc(t.id)}"><div class="t">${esc(t.title)}</div><div class="s">${TYPE_NAME[t.type]}${t.part ? ' · P' + t.part : ''}</div></a>`).join('') || '<div class="empty">没找到</div>'; list.querySelectorAll('a').forEach(a => a.onclick = () => { onPick(idx.find(t => t.id === a.dataset.id)); closeModal(); }); };
+      const draw = () => { const v = inp.value.trim().toLowerCase(); const rows = idx.filter(t => (!filterType || t.type === filterType) && (!v || String(t.title).toLowerCase().includes(v))).slice(0, 40); list.innerHTML = rows.map(t => `<a class="item" href="javascript:void 0" data-id="${esc(t.id)}"><div class="t">${esc(t.title)}</div><div class="s">${TYPE_NAME[t.type]}${t.part ? ' · P' + t.part : ''}${t.kind ? ' · ' + esc((t.task || '') + t.kind) : ''}</div></a>`).join('') || '<div class="empty">没找到</div>'; list.querySelectorAll('a').forEach(a => a.onclick = () => { onPick(idx.find(t => t.id === a.dataset.id)); closeModal(); }); };
       inp.oninput = draw; draw(); setTimeout(() => inp.focus(), 50);
     });
   }
@@ -269,16 +339,29 @@
     story: () => [{ k: 'title', label: '故事名', type: 'text' }, { k: 'summary', label: '一句话概括', type: 'text' }, { k: 'covers', label: '能回答的题', type: 'refs', ref: 'question' }],
     lesson: () => [{ k: 'title', label: '标题', type: 'text' }, { k: 'pages', label: '课件页码范围', type: 'text' }],
     me: () => [{ k: 'title', label: '标题', type: 'text' }],
+    writing: cfg => [
+      { k: 'title', label: '标题（语料写句型骨架，题目写题干，方法写一句话结论）', type: 'text' }, { k: 'cn', label: '中文说明', type: 'text' },
+      { k: 'task', label: '小作文 / 大作文', type: 'select', opts: cfg.writing_tasks }, { k: 'kind', label: '条目类型', type: 'select', opts: cfg.writing_kinds },
+      { k: 'genre', label: '图型 / 题型', type: 'combo', opts: [...new Set([].concat(cfg.writing_genres_t1, cfg.writing_genres_t2))] },
+      { k: 'functions', label: '功能', type: 'multi', opts: [...new Set([].concat(cfg.writing_functions_t1, cfg.writing_functions_t2))], free: true },
+      { k: 'status', label: '掌握状态（方法和语料用前四个，题目用后四个）', type: 'select', opts: [...new Set([].concat(cfg.writing_status_options, cfg.writing_task_status_options))] },
+      { k: 'source_kind', label: '来源', type: 'select', opts: cfg.writing_sources }, { k: 'source', label: '来源说明（如 小作文课件 P48）', type: 'text' },
+      { k: 'figure', label: '题目配图（课件页码，如 小作文P44；没有就留空）', type: 'text' }, { k: 'order', label: '排序号（小的在前）', type: 'text' },
+      { k: 'corpus', label: '用到的语料', type: 'refs', ref: 'writing' }, { k: 'related', label: '相关条目', type: 'refs', ref: 'writing' }],
   };
   const TEMPLATE = {
     question: t => `# ${t}\n\nYou should say:\n- \n\n## 老师参考答案\n\n## 我的答案\n\n### v1 · ${new Date().toISOString().slice(0, 10)}\n\n## 笔记 / 反馈\n`,
     corpus: t => `# ${t}\n\n例句：\n\n用法 / 搭配：\n`,
     story: t => `# ${t}\n\n## 故事全文\n\n## 可替换的细节\n\n## 开头、结尾怎么接不同的题\n`,
     lesson: t => `# ${t}\n\n- `, me: t => `# ${t}\n\n`,
+    writing: (t, kind) => kind === '题目' ? `# ${t}\n\n（题目原文）\n\n## 老师范文\n\n## 范文拆解\n\n## 我的提纲\n\n## 我的作文\n\n### v1 · ${new Date().toISOString().slice(0, 10)}\n\n## 笔记 / 反馈\n`
+      : kind === '方法' ? `# ${t}\n\n## 要点\n\n## 我的笔记\n`
+        : `# ${t}\n\n**骨架**：\n\n**老师原句**：\n\n**怎么用**：\n\n## 我的仿写\n\n## 批改\n`,
   };
-  async function renderEditor(type, id) {
+  async function renderEditor(type, id, params) {
     const cfg = await config(); const idx = await titles(); const T = Object.fromEntries(idx.map(t => [t.id, t]));
     const it = id ? await get('/api/items/' + type + '/' + encodeURIComponent(id)) : { meta: { title: '', part: type === 'question' ? '2' : undefined, status: type === 'question' ? '未准备' : undefined, source_kind: type === 'question' ? '自建' : undefined, season: type === 'question' ? [cfg.current_season] : undefined }, body: '' };
+    if (!id && type === 'writing') { const pr = params || {}; const kind = pr.kind || '语料'; it.meta = { title: '', task: pr.task || cfg.writing_tasks[0], kind, genre: pr.genre || '', functions: [], status: wStatusOpts(cfg, kind)[0], source_kind: '自建', corpus: [], related: [] }; }
     const meta = Object.assign({}, it.meta); const fields = FIELDS[type](cfg);
     const fieldHtml = f => {
       const v = meta[f.k];
@@ -303,7 +386,7 @@
       <div class="preview" id="preview"></div>
       <div class="sticky-actions"><button type="button" class="btn" id="cancel">取消</button>${id ? '<button type="button" class="btn danger" id="del">删除</button>' : ''}<button type="submit" class="btn primary">保存</button></div></form>`;
     const form = $('form.edit'); const ta = form.body;
-    if (!id) ta.addEventListener('focus', () => { if (!ta.value.trim()) ta.value = TEMPLATE[type](form.title.value || '标题'); }, { once: true });
+    if (!id) ta.addEventListener('focus', () => { if (!ta.value.trim()) ta.value = TEMPLATE[type](form.title.value || '标题', form.kind ? form.kind.value : ''); }, { once: true });
     form.querySelectorAll('[data-multi]').forEach(box => box.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.add) { const v = prompt('输入自定义标签'); if (v) { const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'chip on'; nb.dataset.v = v; nb.textContent = v; box.insertBefore(nb, b); } return; }
@@ -335,16 +418,16 @@
     $('#ins-ver').onclick = () => { const n = (ta.value.match(/^### v(\d+)/gm) || []).length + 1; const pos = ta.value.indexOf('\n## 笔记'); const s = `\n### v${n} · ${new Date().toISOString().slice(0, 10)}\n\n\n`; if (pos > 0) { ta.value = ta.value.slice(0, pos) + s + ta.value.slice(pos); ta.selectionStart = ta.selectionEnd = pos + s.length - 2; ta.focus(); preview(); } else insert(s); };
     $('#ins-note').onclick = () => insert('\n- 📝 我的笔记 #笔记：');
     $('#cancel').onclick = () => history.back();
-    if (id) $('#del').onclick = async () => { if (!confirm('删除？（历史里仍可找回）')) return; await post(`/api/items/${type}/${encodeURIComponent(id)}/delete`); TITLES = null; toast('已删除'); location.hash = '/' + { question: 'questions', corpus: 'corpus', story: 'stories', lesson: 'lessons', me: 'lessons' }[type]; };
+    if (id) $('#del').onclick = async () => { if (!confirm('删除？（历史里仍可找回）')) return; await post(`/api/items/${type}/${encodeURIComponent(id)}/delete`); TITLES = null; toast('已删除'); location.hash = '/' + { question: 'questions', corpus: 'corpus', story: 'stories', lesson: 'lessons', me: 'lessons', writing: 'writing' }[type]; };
     form.onsubmit = async e => {
       e.preventDefault();
       for (const f of fields) {
-        if (f.type === 'text' || f.type === 'select' || f.type === 'combo') { let v = form[f.k].value; if (f.k === 'part') v = +v; meta[f.k] = v; }
+        if (f.type === 'text' || f.type === 'select' || f.type === 'combo') { let v = form[f.k].value; if (f.k === 'part' || (f.k === 'order' && v !== '' && !isNaN(+v))) v = +v; meta[f.k] = v; }
         if (f.type === 'multi' || f.type === 'refs') meta[f.k] = [...form.querySelector(`[data-multi="${f.k}"],[data-ref="${f.k}"]`).querySelectorAll('.chip.on')].map(b => b.dataset.v);
         if (f.type === 'ref') { const b = form.querySelector(`[data-ref="${f.k}"] .chip.on`); meta[f.k] = b ? b.dataset.v : ''; }
       }
       if (!meta.title) return toast('标题不能为空');
-      let body = ta.value; if (!body.trim()) body = TEMPLATE[type](meta.title);
+      let body = ta.value; if (!body.trim()) body = TEMPLATE[type](meta.title, meta.kind);
       try {
         let saved;
         if (id) saved = await post(`/api/items/${type}/${encodeURIComponent(id)}`, { meta, body });
@@ -354,7 +437,7 @@
     };
   }
   route(/^\/edit\/(\w+)\/(.+)$/, m => renderEditor(m[1], m[2]));
-  route(/^\/new\/(\w+)$/, m => renderEditor(m[1], null));
+  route(/^\/new\/(\w+)$/, (m, p) => renderEditor(m[1], null, p));
 
   // ---------- 历史 ----------
   route(/^\/history\/(\w+)\/(.+)$/, async m => {

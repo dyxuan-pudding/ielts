@@ -113,3 +113,15 @@ pre.wrap{white-space:pre-wrap;background:#f3f4f6;padding:10px;border-radius:8px;
 /* 静态只读版：隐藏编辑入口 */
 body.readonly a[href^="#/edit/"],body.readonly a[href^="#/new/"],body.readonly a[href^="#/history/"],body.readonly .btn.danger{display:none}
 body.readonly .inline-status{pointer-events:none;-webkit-appearance:none;appearance:none}
+
+/* 写作板块 */
+.stats.two{grid-template-columns:repeat(2,1fr);margin:10px 0 12px}
+.seg{display:flex;gap:0;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.seg a{flex:1;text-align:center;padding:9px 0;color:var(--muted);font-size:15px}
+.seg a.on{background:var(--brand);color:#fff;font-weight:600}
+.wgroup h2{margin:0}
+.wsub{margin:12px 0 0;padding:4px 0;font-size:13px;font-weight:600;color:var(--brand);border-bottom:1px solid var(--line)}
+.badge.st-未学,.badge.st-未写{background:#f3f4f6;color:#6b7280}.badge.st-会认,.badge.st-有提纲{background:#fef3c7;color:#92400e}.badge.st-会写,.badge.st-已成文{background:#dbeafe;color:#1e40af}.badge.st-考场能用,.badge.st-已批改{background:#dcfce7;color:#166534}
+.md table{border-collapse:collapse;margin:.5em 0;font-size:14px;display:block;overflow-x:auto}
+.md th,.md td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+.md th{background:#f9fafb;font-weight:600}
