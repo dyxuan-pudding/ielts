@@ -28,6 +28,7 @@
 
   // ---------- Markdown ----------
   marked.setOptions({ breaks: true, gfm: true });
+  const FMT = window.IELTS_FMT;
   function renderMd(src, idx) {
     idx = idx || {};
     src = src.replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (m, id, label) => {
@@ -35,7 +36,7 @@
       const text = label || (t ? t.title : id);
       return t ? `<a class="ilink" href="${link(t.type, id)}">${esc(text)}</a>` : `<span class="ilink" title="未找到">${esc(text)}</span>`;
     });
-    let html = marked.parse(src);
+    let html = marked.parse(FMT.toHtml(src));
     html = html.replace(/(^|[\s>（(])#(笔记|回答|[\u4e00-\u9fff\w]{1,8})(?=[\s<）)]|$)/g, (m, pre, tag) => `${pre}<span class="tag">#${tag}</span>`);
     html = html.replace(/\[P(\d+)(?:[–\-](\d+))?\]/g, (m, a, b) => `<button type="button" class="pg" data-a="${a}" data-b="${b || a}">P${a}${b ? '–' + b : ''}</button>`);
     return html;
@@ -48,13 +49,14 @@
     });
     el.querySelectorAll('button.pg').forEach(b => b.addEventListener('click', e => {
       e.preventDefault(); e.stopPropagation();
-      const next = b.parentElement.querySelector(':scope > .slides');
+      const host = b.closest('li,p,h1,h2,h3,h4,h5,h6,blockquote,td') || b.parentElement;
+      const next = host.querySelector(':scope > .slides');
       if (next) { next.remove(); b.classList.remove('on'); return; }
       const a = +b.dataset.a, z = Math.min(+b.dataset.b, a + 40);
       const box = document.createElement('div'); box.className = 'slides';
       for (let p = a; p <= z; p++) box.innerHTML += `<div><img loading="lazy" data-p="${p}" alt="P${p}" onerror="this.parentElement.remove()"><div class="cap">课件 P${p}</div></div>`;
       box.querySelectorAll('img[data-p]').forEach(img => { const p = img.dataset.p; if (window.IELTS_STATIC) window.IELTS_STATIC.slideUrl(p).then(u => img.src = u).catch(() => img.parentElement.remove()); else img.src = `/assets/slides/P${String(p).padStart(3, '0')}.jpg`; });
-      b.parentElement.appendChild(box); b.classList.add('on');
+      host.appendChild(box); b.classList.add('on');
     }));
     el.querySelectorAll('.md a:not(.ilink)').forEach(a => { if (/^https?:/.test(a.href)) a.target = '_blank'; });
   }
@@ -162,7 +164,7 @@
   // ---------- 语料库 ----------
   function corpusSnippet(r) {
     const cn = (r.meta.cn || '').trim();
-    const lines = (r.body || '').split('\n').map(l => l.trim()).filter(l => l && !/^#/.test(l) && l !== cn && !/^出自[:：]/.test(l));
+    const lines = FMT.strip(r.body || '').split('\n').map(l => l.trim()).filter(l => l && !/^#/.test(l) && l !== cn && !/^出自[:：]/.test(l));
     const txt = lines.join(' ').replace(/\[\[[^\]]*\]\]/g, '').replace(/[*_>`]/g, '').replace(/\s+/g, ' ').trim();
     return (cn ? cn + ' · ' : '') + txt.slice(0, 110);
   }
@@ -289,9 +291,16 @@
     };
     app.innerHTML = `<form class="edit card"><h2>${id ? '编辑' : '新建'}${TYPE_NAME[type]}</h2>
       ${fields.map(f => `<label>${f.label}</label>${fieldHtml(f)}`).join('')}
-      <label>正文（Markdown；用 [[ ]] 可引用其他条目）</label>
+      <label>正文（先用鼠标选中文字，再点下面的按钮做标记；同一个按钮再点一次就是取消）</label>
+      <div class="fmtbar">
+        <div class="fmtrow"><span class="fmtlab">样式</span><button type="button" class="fb" data-fmt="加粗" title="加粗（⌘B）"><b>B</b></button><button type="button" class="fb" data-fmt="下划线" title="下划线（⌘U）"><u>U</u></button><button type="button" class="fb" data-fmt="删除线" title="删除线"><del>S</del></button><button type="button" class="fb wide" data-clear="1" title="去掉选中文字上的所有标记">清除格式</button></div>
+        <div class="fmtrow"><span class="fmtlab">高亮</span>${FMT.HL.map(c => `<button type="button" class="sw" data-fmt="${c[0]}" title="${c[0].slice(0, -1)}" style="background:${c[2]}">A</button>`).join('')}</div>
+        <div class="fmtrow"><span class="fmtlab">字色</span>${FMT.TC.map(c => `<button type="button" class="sw tc" data-fmt="${c[0]}" title="${c[0].slice(0, -1)}" style="color:${c[2]}">A</button>`).join('')}</div>
+      </div>
       <div class="toolbar"><button type="button" class="btn small" id="ins-link">插入引用</button><button type="button" class="btn small" id="ins-ver">加一版答案</button><button type="button" class="btn small" id="ins-note">插入 #笔记</button></div>
       <textarea name="body">${esc(it.body || '')}</textarea>
+      <label>预览（保存后显示的样子）</label>
+      <div class="preview" id="preview"></div>
       <div class="sticky-actions"><button type="button" class="btn" id="cancel">取消</button>${id ? '<button type="button" class="btn danger" id="del">删除</button>' : ''}<button type="submit" class="btn primary">保存</button></div></form>`;
     const form = $('form.edit'); const ta = form.body;
     if (!id) ta.addEventListener('focus', () => { if (!ta.value.trim()) ta.value = TEMPLATE[type](form.title.value || '标题'); }, { once: true });
@@ -305,9 +314,25 @@
       if (b.dataset.pick) { pick(box.dataset.rt, t => { if (box.dataset.single === 'true') box.querySelectorAll('.on').forEach(x => x.remove()); if ([...box.querySelectorAll('.on')].some(x => x.dataset.v === t.id)) return; const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'chip on'; nb.dataset.v = t.id; nb.textContent = t.title + ' ✕'; box.insertBefore(nb, b); }); return; }
       b.remove();
     }));
-    const insert = s => { const a = ta.selectionStart, z = ta.selectionEnd; ta.value = ta.value.slice(0, a) + s + ta.value.slice(z); ta.selectionStart = ta.selectionEnd = a + s.length; ta.focus(); };
+    const pv = $('#preview');
+    const preview = () => { pv.innerHTML = ''; const src = ta.value.replace(/^# .+\n?/, ''); if (src.trim()) pv.appendChild(mdEl(src, T)); else pv.innerHTML = '<div class="muted">（还没有内容）</div>'; };
+    let pvTimer; ta.addEventListener('input', () => { clearTimeout(pvTimer); pvTimer = setTimeout(preview, 120); });
+    preview();
+    // 用 insertText 改文字，这样 ⌘Z 可以撤销
+    const replaceRange = (start, end, text) => {
+      ta.focus(); ta.setSelectionRange(start, end);
+      let ok = false; try { ok = document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+      if (!ok || ta.value.slice(start, start + text.length) !== text) ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+      ta.setSelectionRange(start, start + text.length); preview();
+    };
+    const doFmt = name => { const r = name ? FMT.apply(ta.value, ta.selectionStart, ta.selectionEnd, name) : FMT.clear(ta.value, ta.selectionStart, ta.selectionEnd); if (r.error) return toast(r.error); replaceRange(r.start, r.end, r.text); };
+    const bar = form.querySelector('.fmtbar');
+    bar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+    bar.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; doFmt(b.dataset.clear ? null : b.dataset.fmt); });
+    ta.addEventListener('keydown', e => { if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return; const k = e.key.toLowerCase(); if (k === 'b') { e.preventDefault(); doFmt('加粗'); } else if (k === 'u') { e.preventDefault(); doFmt('下划线'); } });
+    const insert = s => { const a = ta.selectionStart, z = ta.selectionEnd; ta.value = ta.value.slice(0, a) + s + ta.value.slice(z); ta.selectionStart = ta.selectionEnd = a + s.length; ta.focus(); preview(); };
     $('#ins-link').onclick = () => pick(null, t => insert(`[[${t.id}]]`));
-    $('#ins-ver').onclick = () => { const n = (ta.value.match(/^### v(\d+)/gm) || []).length + 1; const pos = ta.value.indexOf('\n## 笔记'); const s = `\n### v${n} · ${new Date().toISOString().slice(0, 10)}\n\n\n`; if (pos > 0) { ta.value = ta.value.slice(0, pos) + s + ta.value.slice(pos); ta.selectionStart = ta.selectionEnd = pos + s.length - 2; ta.focus(); } else insert(s); };
+    $('#ins-ver').onclick = () => { const n = (ta.value.match(/^### v(\d+)/gm) || []).length + 1; const pos = ta.value.indexOf('\n## 笔记'); const s = `\n### v${n} · ${new Date().toISOString().slice(0, 10)}\n\n\n`; if (pos > 0) { ta.value = ta.value.slice(0, pos) + s + ta.value.slice(pos); ta.selectionStart = ta.selectionEnd = pos + s.length - 2; ta.focus(); preview(); } else insert(s); };
     $('#ins-note').onclick = () => insert('\n- 📝 我的笔记 #笔记：');
     $('#cancel').onclick = () => history.back();
     if (id) $('#del').onclick = async () => { if (!confirm('删除？（历史里仍可找回）')) return; await post(`/api/items/${type}/${encodeURIComponent(id)}/delete`); TITLES = null; toast('已删除'); location.hash = '/' + { question: 'questions', corpus: 'corpus', story: 'stories', lesson: 'lessons', me: 'lessons' }[type]; };

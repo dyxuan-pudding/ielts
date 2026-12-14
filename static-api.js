@@ -73,9 +73,10 @@
     q = (q || '').trim().toLowerCase(); if (!q) return [];
     const terms = q.split(/\s+/).filter(Boolean); const hits = [];
     for (const it of ITEMS) {
-      const hay = (JSON.stringify(it.meta) + '\n' + (it.body || '')).toLowerCase();
+      const body = window.IELTS_FMT ? window.IELTS_FMT.strip(it.body || '') : (it.body || '');
+      const hay = (JSON.stringify(it.meta) + '\n' + body).toLowerCase();
       if (!terms.every(t => hay.includes(t))) continue;
-      const body = it.body || ''; const pos = body.toLowerCase().indexOf(terms[0]);
+      const pos = body.toLowerCase().indexOf(terms[0]);
       const snippet = (pos >= 0 ? body.slice(Math.max(0, pos - 60), pos + 90) : body.slice(0, 120)).replace(/\n/g, ' ');
       const title = String(it.meta.title || '').toLowerCase();
       const score = terms.reduce((n, t) => n + hay.split(t).length - 1, 0) + (terms.every(t => title.includes(t)) ? 50 : 0);

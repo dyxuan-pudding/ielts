@@ -75,6 +75,20 @@ form.edit label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4p
 form.edit input[type=text],form.edit select,form.edit textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:#fff;font-size:16px}
 form.edit textarea{min-height:220px;line-height:1.6;resize:vertical;font-family:ui-monospace,Menlo,"PingFang SC",monospace;font-size:16px}
 .toolbar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.fmtbar{border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:#fff}
+.fmtrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 0}
+.fmtrow + .fmtrow{border-top:1px dashed var(--line)}
+.fmtlab{flex:0 0 2.6em;font-size:13px;color:var(--muted)}
+.fb{min-width:32px;height:32px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:15px;line-height:1}
+.fb.wide{font-size:13px;padding:0 10px}
+.fb:hover,.sw:hover{border-color:var(--brand)}
+.sw{width:30px;height:30px;padding:0;border:1px solid rgba(0,0,0,.08);border-radius:50%;font-size:14px;font-weight:700;line-height:1;color:var(--ink)}
+.sw.tc{background:#fff;border-color:var(--line);font-size:17px}
+.sw:active,.fb:active{transform:scale(.92)}
+.preview{border:1px dashed var(--line);border-radius:8px;padding:6px 12px;min-height:60px;background:#fff}
+mark.hl{color:inherit;padding:.08em .15em;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.md u{text-underline-offset:3px}
+@media(min-width:900px){form.edit textarea{min-height:300px}}
 .sticky-actions{position:sticky;bottom:calc(60px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%);padding:12px 0 4px;display:flex;gap:8px;justify-content:flex-end}
 @media(min-width:900px){.sticky-actions{bottom:0}}
 [hidden]{display:none!important}
