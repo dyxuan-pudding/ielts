@@ -86,7 +86,7 @@
     const hash = location.hash.replace(/^#/, '') || '/';
     const [path, qs] = hash.split('?');
     const params = Object.fromEntries(new URLSearchParams(qs || ''));
-    document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('active', (path === '/' && a.dataset.r === 'home') || (path !== '/' && path.startsWith('/' + a.dataset.r))));
+    const ns = navState(path, params); markNav(ns.sec, ns.sub);
     for (const [re, fn] of routes) {
       let dp; try { dp = decodeURIComponent(path); } catch (e) { dp = path; }
       const m = re.exec(dp);
@@ -96,15 +96,40 @@
   }
   window.addEventListener('hashchange', go);
 
+  // ---------- 导航分级：一级 首页 / 口语 / 写作，二级随板块切换 ----------
+  const SUB_OF_TYPE = { question: 'questions', corpus: 'corpus', story: 'stories', lesson: 'lessons', me: 'lessons' };
+  const SPEAKING_SUBS = [[/^\/(questions$|q\/)/, 'questions'], [/^\/(corpus$|c\/)/, 'corpus'], [/^\/(stories$|s\/)/, 'stories'], [/^\/(lessons$|l\/|me\/)/, 'lessons']];
+  function navState(path, params) {
+    if (path === '/') return { sec: 'home', sub: '' };
+    const m = /^\/(?:edit|new|history)\/(\w+)/.exec(path);
+    if (m) return m[1] === 'writing' ? { sec: 'writing', sub: params.task || '' } : SUB_OF_TYPE[m[1]] ? { sec: 'speaking', sub: SUB_OF_TYPE[m[1]] } : { sec: '', sub: '' };
+    if (path === '/writing') return { sec: 'writing', sub: params.task || '*first' };
+    if (/^\/w\//.test(path)) return { sec: 'writing', sub: '' };
+    for (const [re, sub] of SPEAKING_SUBS) if (re.test(path)) return { sec: 'speaking', sub };
+    return { sec: '', sub: '' };
+  }
+  function markNav(sec, sub) {
+    document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('active', a.dataset.r === sec));
+    const box = document.getElementById('subnav'); if (!box) return;
+    let shown = false;
+    box.querySelectorAll('.sub').forEach(g => {
+      const on = g.dataset.sec === sec; g.hidden = !on; shown = shown || on;
+      g.querySelectorAll('a').forEach((a, i) => a.classList.toggle('active', on && (a.dataset.s === sub || (sub === '*first' && i === 0))));
+    });
+    box.hidden = !shown;
+  }
+
   // ---------- 登录 / 初始化 ----------
   function renderSetup() {
+    markNav('', '');
     app.innerHTML = `<div class="login card"><h1>第一次使用</h1><p class="muted">设置一个访问密码。手机、电脑都用这个密码登录，同一网络里的其他人没有密码进不来。</p>
       <input id="pw1" type="password" placeholder="密码（至少 8 位）"><input id="pw2" type="password" placeholder="再输一次">
       <button class="btn primary" id="go">设置并进入</button><p id="err" class="muted"></p></div>`;
     $('#go').onclick = async () => { const a = $('#pw1').value, b = $('#pw2').value; if (a !== b) return $('#err').textContent = '两次输入不一致'; try { await post('/api/setup', { password: a }); AUTH = null; go(); } catch (e) { $('#err').textContent = e.message; } };
   }
   function renderLogin() {
-    app.innerHTML = `<div class="login card"><h1>雅思口语</h1><input id="pw" type="password" placeholder="密码" autofocus><button class="btn primary" id="go">进入</button><p id="err" class="muted"></p></div>`;
+    markNav('', '');
+    app.innerHTML = `<div class="login card"><h1>Pudding's 雅思小站</h1><input id="pw" type="password" placeholder="密码" autofocus><button class="btn primary" id="go">进入</button><p id="err" class="muted"></p></div>`;
     const submit = async () => { $('#err').textContent = window.IELTS_STATIC ? '解密中…' : ''; try { await post('/api/login', { password: $('#pw').value }); AUTH = null; go(); } catch (e) { $('#err').textContent = e.message; } };
     $('#go').onclick = submit; $('#pw').onkeydown = e => { if (e.key === 'Enter') submit(); };
   }
@@ -121,15 +146,16 @@
     const wr = st.writing || {};
     const wcards = Object.keys(wr).map(t => {
       const s = wr[t]; const ks = s.kinds || {}; const learn = (ks['方法'] || 0) + (ks['语料'] || 0); const tot = learn || 1; const order = cfg.writing_status_options || [];
-      return `<a class="stat" href="#/writing?task=${encodeURIComponent(t)}"><div class="muted">写作 · ${esc(t)}</div><div class="n">${s.total}</div>
+      return `<a class="stat" href="#/writing?task=${encodeURIComponent(t)}"><div class="muted">${esc(t)}</div><div class="n">${s.total}</div>
         <div class="bar">${order.map((o, i) => `<span class="b${i}" style="width:${(s.status[o] || 0) / tot * 100}%"></span>`).join('')}</div>
         <div class="muted" style="font-size:12px">方法 ${ks['方法'] || 0} · 语料 ${ks['语料'] || 0} · 题目 ${ks['题目'] || 0}</div>
         <div class="muted" style="font-size:12px">${order.map(o => `${o} ${s.status[o] || 0}`).join(' · ')}</div></a>`;
     }).join('');
-    app.innerHTML = `<div class="stats">${parts}</div>${wcards ? `<div class="stats two">${wcards}</div>` : ''}
+    app.innerHTML = `<div class="sechead"><span>口语</span><a href="#/questions">进入题库 ›</a></div><div class="stats">${parts}</div>
       <div class="card"><div class="row"><button class="btn" data-rnd="">随机抽一题</button><button class="btn" data-rnd="1">抽 Part 1</button><button class="btn" data-rnd="2">抽 Part 2</button><button class="btn" data-rnd="3">抽 Part 3</button></div></div>
       <div class="card"><h2>语料库</h2><div class="row"><a href="#/corpus">共 ${st.corpus.total} 条</a><a class="badge" href="#/stories">串题故事 ${st.stories}</a><a class="badge" href="#/lessons">课程 ${st.lessons} 节</a></div></div>
-      <div class="card"><h2>最近编辑</h2><div class="list">${st.recent.map(r => `<a class="item" href="${link(r.type, r.id)}"><div class="t">${esc(r.title)}</div><div class="s">${TYPE_NAME[r.type]} · ${esc(r.updated || '')}</div></a>`).join('') || '<div class="empty">还没有内容</div>'}</div></div>`;
+      ${wcards ? `<div class="sechead"><span>写作</span><a href="#/writing">进入写作 ›</a></div><div class="stats two">${wcards}</div>` : ''}
+      <div class="sechead"><span>最近编辑</span></div><div class="card"><div class="list">${st.recent.map(r => `<a class="item" href="${link(r.type, r.id)}"><div class="t">${esc(r.title)}</div><div class="s">${TYPE_NAME[r.type]} · ${esc(r.updated || '')}</div></a>`).join('') || '<div class="empty">还没有内容</div>'}</div></div>`;
     app.querySelectorAll('[data-rnd]').forEach(b => b.onclick = async () => { try { const r = await get('/api/random' + (b.dataset.rnd ? '?part=' + b.dataset.rnd : '')); location.hash = link('question', r.id); } catch (e) { toast('没有题目'); } });
   });
 
@@ -228,8 +254,7 @@
       const subs = cfg.writing_kinds.map(k => { const kr = gr.filter(r => r.meta.kind === k).sort(wOrder); return kr.length ? `<div class="wsub">${esc(k)} <span class="muted">${kr.length}</span></div><div class="list">${kr.map(item).join('')}</div>` : ''; }).join('');
       return `<div class="card wgroup"><div class="row" style="justify-content:space-between"><h2>${esc(g)}</h2><a class="btn small" href="#/new/writing?task=${encodeURIComponent(task)}&genre=${encodeURIComponent(g)}">＋ 新建</a></div>${subs}</div>`;
     }).join('');
-    app.innerHTML = `<div class="seg">${cfg.writing_tasks.map(t => `<a class="${t === task ? 'on' : ''}" href="#/writing?task=${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
-      <div class="filters">${selectHtml('kind', '全部类型', cfg.writing_kinds, p.kind)}${selectHtml('genre', task === cfg.writing_tasks[0] ? '全部图型' : '全部题型', genres, p.genre)}${selectHtml('func', '全部功能', funcs, p.func)}${selectHtml('status', '全部状态', statuses, p.status)}</div>
+    app.innerHTML = `<div class="filters">${selectHtml('kind', '全部类型', cfg.writing_kinds, p.kind)}${selectHtml('genre', task === cfg.writing_tasks[0] ? '全部图型' : '全部题型', genres, p.genre)}${selectHtml('func', '全部功能', funcs, p.func)}${selectHtml('status', '全部状态', statuses, p.status)}</div>
       <div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="muted">${rows.length} 条${rows.length !== all ? `（${esc(task)}共 ${all} 条）` : ''} · 每个图型/题型按 方法 → 语料 → 题目 排</span><a class="btn small primary" href="#/new/writing?task=${encodeURIComponent(task)}">＋ 新条目</a></div>
       ${groups || '<div class="empty">这里还没有内容</div>'}`;
     app.querySelectorAll('.filters select').forEach(s => s.onchange = () => { const np = Object.assign({ task }, p); np[s.name] = s.value; if (!s.value) delete np[s.name]; location.hash = '/writing?' + new URLSearchParams(np).toString(); });
@@ -237,6 +262,7 @@
   route(/^\/w\/(.+)$/, async m => {
     const id = m[1]; const [it, idx, cfg] = await Promise.all([get('/api/items/writing/' + encodeURIComponent(id)), titles(), config()]);
     const T = Object.fromEntries(idx.map(t => [t.id, t])); const me = it.meta; const isTask = me.kind === '题目';
+    markNav('writing', me.task || '');
     const secs = splitSections(it.body); const head = secs[0].text.replace(/^# .+\n?/, '');
     const refs = (k, label) => { const v = me[k]; const arr = Array.isArray(v) ? v : (v ? [v] : []); return arr.length ? `<div class="row" style="margin-top:6px"><span class="muted">${label}</span>${arr.map(i => T[i] ? `<a class="chip" href="${link(T[i].type, i)}">${esc(T[i].title)}</a>` : `<span class="chip">${esc(i)}</span>`).join('')}</div>` : ''; };
     const opts = wStatusOpts(cfg, me.kind); const stOpts = opts.includes(me.status) || !me.status ? opts : opts.concat([me.status]);
@@ -363,6 +389,7 @@
     const it = id ? await get('/api/items/' + type + '/' + encodeURIComponent(id)) : { meta: { title: '', part: type === 'question' ? '2' : undefined, status: type === 'question' ? '未准备' : undefined, source_kind: type === 'question' ? '自建' : undefined, season: type === 'question' ? [cfg.current_season] : undefined }, body: '' };
     if (!id && type === 'writing') { const pr = params || {}; const kind = pr.kind || '语料'; it.meta = { title: '', task: pr.task || cfg.writing_tasks[0], kind, genre: pr.genre || '', functions: [], status: wStatusOpts(cfg, kind)[0], source_kind: '自建', corpus: [], related: [] }; }
     const meta = Object.assign({}, it.meta); const fields = FIELDS[type](cfg);
+    if (type === 'writing') markNav('writing', meta.task || '');
     const fieldHtml = f => {
       const v = meta[f.k];
       if (f.type === 'text') return `<input type="text" name="${f.k}" value="${esc(v || '')}">`;
